@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Token Monitor</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>@media(max-width:480px){body{padding:10px}th,td{padding:8px 4px;font-size:13px}.x{padding:4px}input{font-size:16px}}</style>
+<style>
+body{font-family:system-ui,sans-serif;background:#0f1115;color:#e8e8e8;margin:0;padding:16px}
+h1{font-size:20px}
+form{display:flex;gap:8px}
+input{flex:1;min-width:0;padding:10px;border-radius:8px;border:1px solid #333;background:#181b22;color:#fff}
+button{padding:10px 14px;border:0;border-radius:8px;background:#3b82f6;color:#fff;cursor:pointer}
+.wrap{overflow-x:auto;margin-top:16px}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:9px 8px;border-bottom:1px solid #262a33;text-align:right;font-size:14px}
+th:first-child,td:first-child{text-align:left}
+small{color:#8b93a1;display:block}
+.up{color:#22c55e}.down{color:#ef4444}
+.x{background:none;color:#8b93a1;padding:4px 8px}
+#msg{color:#fbbf24;font-size:13px;min-height:18px;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>Token Monitor</h1>
+<form id="f"><input id="ca" placeholder="Incolla il contratto del token" autocomplete="off"><button>Monitora</button></form>
+<div id="msg"></div>
+<div class="wrap"><table>
+<thead><tr><th>Token</th><th>Attuale</th><th>Max</th><th>Min</th><th></th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+<script>
+const KEY='token-monitor-v1';
+const NET={solana:'solana',ethereum:'eth',bsc:'bsc',base:'base',arbitrum:'arbitrum',polygon:'polygon_pos',avalanche:'avax',optimism:'optimism',sui:'sui-network',ton:'ton'};
+let list=[];
+try{list=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const $=id=>document.getElementById(id);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(list))}catch(e){$('msg').textContent='Attenzione: impossibile salvare i dati in questo browser.'}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const same=(a,b)=>a.startsWith('0x')?a.toLowerCase()===b.toLowerCase():a===b;
+
+async function getJSON(url){
+  const r=await fetch(url);
+  if(!r.ok)throw new Error('errore '+r.status);
+  return r.json();
+}
+async function pairsFor(address){
+  const d=await getJSON('https://api.dexscreener.com/latest/dex/tokens/'+encodeURIComponent(address));
+  return (d.pairs||[]).filter(p=>same(p.baseToken.address,address)&&+p.priceUsd>0);
+}
+function record(t,price){
+  t.max=Math.max(t.max,price);
+  t.min=Math.min(t.min,price);
+}
+const pct=(t,p)=>{
+  const v=(p/t.start-1)*100;
+  return '<span class="'+(v>0?'up':v<0?'down':'')+'">'+(v>0?'+':'')+v.toFixed(1)+'%</span>';
+};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function render(){
+  $('rows').innerHTML=list.map((t,i)=>'<tr><td><b>'+esc(t.symbol)+'</b><small>'+esc(t.chain)+' · dal '+
+    new Date(t.since).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+
+    '</small></td><td>'+pct(t,t.last)+'</td><td>'+pct(t,t.max)+'</td><td>'+pct(t,t.min)+
+    '</td><td><button class="x" data-i="'+i+'" title="Rimuovi">✕</button></td></tr>').join('');
+}
+
+$('f').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const address=$('ca').value.trim();
+  if(!address)return;
+  if(list.some(t=>same(t.address,address))){$('msg').textContent='Token già in elenco.';return}
+  $('msg').textContent='Cerco il token…';
+  try{
+    const pairs=await pairsFor(address);
+    if(!pairs.length)throw new Error('token non trovato su DexScreener');
+    // pool con più liquidità
+    const p=pairs.sort((a,b)=>(b.liquidity?.usd||0)-(a.liquidity?.usd||0))[0];
+    const price=+p.priceUsd;
+    list.push({address,symbol:p.baseToken.symbol,chain:p.chainId,pool:p.pairAddress,since:Date.now(),start:price,last:price,max:price,min:price});
+    save();render();$('ca').value='';$('msg').textContent='';
+  }catch(err){$('msg').textContent='Non riuscito: '+err.message}
+});
+
+$('rows').addEventListener('click',e=>{
+  const i=e.target.dataset.i;
+  if(i===undefined||!confirm('Rimuovere '+list[i].symbol+'?'))return;
+  list.splice(i,1);save();render();
+});
+
+// Prezzo attuale, ogni 30 secondi
+let polling=false;
+async function poll(){
+  if(polling)return;polling=true;
+  for(const t of [...list]){
+    try{
+      const pairs=await pairsFor(t.address);
+      const p=pairs.find(x=>x.pairAddress===t.pool&&x.chainId===t.chain);
+      if(p){t.last=+p.priceUsd;record(t,t.last)}
+    }catch(e){$('msg').textContent='Aggiornamento non riuscito ('+e.message+'), riprovo.'}
+    await sleep(300);
+  }
+  save();render();polling=false;
+}
+
+// Recupera max e min dei periodi in cui l'app era chiusa (candele GeckoTerminal)
+let filling=false;
+async function backfill(){
+  if(filling)return;filling=true;
+  for(const t of [...list]){
+    const net=NET[t.chain];
+    if(!net)continue;
+    const h=(Date.now()-t.since)/36e5;
+    const [tf,agg]=h<=16?['minute',1]:h<=240?['minute',15]:h<=990?['hour',1]:['hour',4];
+    try{
+      const d=await getJSON('https://api.geckoterminal.com/api/v2/networks/'+net+'/pools/'+t.pool+'/ohlcv/'+tf+
+        '?aggregate='+agg+'&limit=1000&currency=usd&token='+encodeURIComponent(t.address));
+      for(const [ts,,high,low] of d.data.attributes.ohlcv_list){
+        if(ts*1000<t.since)continue; // ignora ciò che è successo prima dell'inizio
+        if(high>0)t.max=Math.max(t.max,high);
+        if(low>0)t.min=Math.min(t.min,low);
+      }
+      save();render();
+    }catch(e){$('msg').textContent='Storico di '+t.symbol+' non disponibile ora ('+e.message+').'}
+    await sleep(7000); // limite di richieste dell'API gratuita
+  }
+  filling=false;
+}
+
+render();
+poll();backfill();
+setInterval(poll,30000);
+setInterval(backfill,600000);
+// aggiorna subito quando torni sull'app
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();backfill()}});
+</script>
+</body>
+</html>
