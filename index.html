@@ -21,6 +21,12 @@ small{color:#8b93a1;display:block}
 .up{color:#22c55e}.down{color:#ef4444}
 .x{background:none;color:#8b93a1;padding:4px 8px}
 #msg{color:#fbbf24;font-size:13px;min-height:18px;margin-top:8px}
+@keyframes fu{from{background:rgba(34,197,94,.45)}to{background:transparent}}
+@keyframes fd{from{background:rgba(239,68,68,.45)}to{background:transparent}}
+tr.fu td{animation:fu 1.2s ease-out}tr.fd td{animation:fd 1.2s ease-out}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;font-size:13px;color:#8b93a1}
+.bar select{padding:8px;border-radius:8px;border:1px solid #333;background:#181b22;color:#fff;font-size:14px}
+.bar button{padding:8px 12px;font-size:13px}.bar .sec{background:#262a33}
 td.tk{cursor:pointer}
 td.tk b{text-decoration:underline dotted #8b93a1;text-underline-offset:3px}
 #ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);align-items:center;justify-content:center;padding:16px;z-index:10}
@@ -29,6 +35,11 @@ td.tk b{text-decoration:underline dotted #8b93a1;text-underline-offset:3px}
 #box h2{margin:0 0 4px;font-size:18px}
 #box .ch{color:#8b93a1;font-size:13px;margin-bottom:12px}
 #addr{word-break:break-all;background:#0f1115;border:1px solid #262a33;border-radius:8px;padding:10px;font-family:ui-monospace,monospace;font-size:13px;user-select:all}
+#dt{margin-top:12px;font-size:13px;max-height:45vh;overflow-y:auto}
+#dt table{width:100%;white-space:normal}
+#dt th,#dt td{padding:6px 4px;font-size:13px;text-align:right}
+#dt th:first-child,#dt td:first-child{text-align:left;color:#8b93a1}
+#dt .nt{color:#fbbf24;font-size:12px;margin:6px 0 0}
 #box .btns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
 #box .btns a,#box .btns button{flex:1;text-align:center;text-decoration:none;padding:10px 14px;border-radius:8px;background:#3b82f6;color:#fff;font-size:14px;border:0;cursor:pointer}
 #box .btns .sec{background:#262a33}
@@ -37,6 +48,8 @@ td.tk b{text-decoration:underline dotted #8b93a1;text-underline-offset:3px}
 <body>
 <h1>Token Monitor</h1>
 <form id="f"><input id="ca" placeholder="Incolla il contratto del token" autocomplete="off"><button>Monitora</button></form>
+<div class="bar"><label>Aggiorna ogni <select id="iv"><option value="1000">1 s</option><option value="2000">2 s</option><option value="5000">5 s</option><option value="10000">10 s</option><option value="30000">30 s</option></select></label>
+<button id="dl">Scarica CSV</button><button id="clr" class="sec">Svuota registro</button><span id="cnt"></span></div>
 <div id="msg"></div>
 <div class="wrap"><table>
 <thead><tr><th>Token</th><th>Attuale</th><th>Max</th><th>Min</th><th></th></tr></thead>
@@ -44,6 +57,7 @@ td.tk b{text-decoration:underline dotted #8b93a1;text-underline-offset:3px}
 <div id="ov"><div id="box">
 <h2 id="mt"></h2><div class="ch" id="mc"></div>
 <div id="addr"></div>
+<div id="dt"></div>
 <div class="btns"><button id="cp">Copia indirizzo</button><a id="ds" target="_blank" rel="noopener">DexScreener</a><button class="sec" id="cl">Chiudi</button></div>
 </div></div>
 <script>
@@ -73,12 +87,16 @@ const pct=(t,p)=>{
   const v=(p/t.start-1)*100;
   return '<span class="'+(v>0?'up':v<0?'down':'')+'">'+(v>0?'+':'')+v.toFixed(1)+'%</span>';
 };
+const snap=p=>({ts:Date.now(),price:+p.priceUsd,liq:p.liquidity?.usd,vol5m:p.volume?.m5,vol1h:p.volume?.h1,vol6h:p.volume?.h6,vol24h:p.volume?.h24,
+  mc:p.marketCap,fdv:p.fdv,buys:p.txns?.h24?.buys,sells:p.txns?.h24?.sells,created:p.pairCreatedAt,dex:p.dexId,quote:p.quoteToken?.symbol});
+const money=v=>v==null?'—':'$'+(v>=1e9?(v/1e9).toFixed(2)+' mld':v>=1e6?(v/1e6).toFixed(2)+' mln':v>=1e3?(v/1e3).toFixed(1)+' k':v.toFixed(0));
+const num=v=>v==null?'—':String(v);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 function render(){
-  $('rows').innerHTML=list.map((t,i)=>'<tr><td class="tk" data-o="'+i+'"><b>'+esc(t.symbol)+'</b><small>'+esc(t.chain)+' · dal '+
+  $('rows').innerHTML=list.map((t,i)=>'<tr'+(t._f?' class="'+t._f+'"':'')+'><td class="tk" data-o="'+i+'"><b>'+esc(t.symbol)+'</b><small>'+esc(t.chain)+' · dal '+
     new Date(t.since).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+
-    '</small></td><td>'+pct(t,t.last)+'</td><td>'+pct(t,t.max)+'</td><td>'+pct(t,t.min)+
+    '</small></td><td>'+pct(t,t.last)+(t.dv?'<small>ultima '+(t.dv>0?'+':'')+t.dv.toFixed(2)+'%</small>':'')+'</td><td>'+pct(t,t.max)+'</td><td>'+pct(t,t.min)+
     '</td><td><button class="x" data-i="'+i+'" title="Rimuovi">✕</button></td></tr>').join('');
 }
 
@@ -94,7 +112,7 @@ $('f').addEventListener('submit',async e=>{
     // pool con più liquidità
     const p=pairs.sort((a,b)=>(b.liquidity?.usd||0)-(a.liquidity?.usd||0))[0];
     const price=+p.priceUsd;
-    list.push({address,symbol:p.baseToken.symbol,chain:p.chainId,pool:p.pairAddress,since:Date.now(),start:price,last:price,max:price,min:price});
+    list.push({address,symbol:p.baseToken.symbol,chain:p.chainId,pool:p.pairAddress,since:Date.now(),start:price,last:price,max:price,min:price,init:snap(p),cur:snap(p)});
     save();render();$('ca').value='';$('msg').textContent='';
   }catch(err){$('msg').textContent='Non riuscito: '+err.message}
 });
@@ -115,6 +133,21 @@ function openInfo(i){
   $('addr').textContent=t.address;
   $('ds').href='https://dexscreener.com/'+encodeURIComponent(t.chain)+'/'+encodeURIComponent(t.pool);
   $('cp').textContent='Copia indirizzo';
+  const a=t.init,c=t.cur||t.init;
+  if(!a){$('dt').innerHTML='<div class="nt">Dati non ancora disponibili, attendi il prossimo aggiornamento.</div>'}
+  else{
+    const row=(n,k,f)=>'<tr><td>'+n+'</td><td>'+f(a[k])+'</td><td>'+f(c[k])+'</td></tr>';
+    $('dt').innerHTML='<table><thead><tr><th></th><th>Iniziale</th><th>Ora</th></tr></thead><tbody>'+
+      row('Prezzo','price',v=>v==null?'—':'$'+v.toPrecision(4))+
+      row('Liquidità','liq',money)+row('Volume 5 min','vol5m',money)+row('Volume 1 ora','vol1h',money)+
+      row('Volume 6 ore','vol6h',money)+row('Volume 24 ore','vol24h',money)+
+      row('Market cap','mc',money)+row('FDV','fdv',money)+
+      row('Acquisti 24h','buys',num)+row('Vendite 24h','sells',num)+
+      '</tbody></table><div class="nt" style="color:#8b93a1">'+esc((a.dex||'?')+' · coppia con '+(a.quote||'?'))+
+      (a.created?' · pool creato il '+new Date(a.created).toLocaleDateString('it-IT'):'')+
+      '<br>Rilevati il '+new Date(a.ts).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+'</div>'+
+      (t.initLate?'<div class="nt">Token aggiunto prima di questa funzione: i valori iniziali sono quelli del primo aggiornamento successivo.</div>':'');
+  }
   $('ov').classList.add('on');
 }
 const closeInfo=()=>$('ov').classList.remove('on');
@@ -131,19 +164,91 @@ $('cp').addEventListener('click',async()=>{
   $('cp').textContent='Copiato ✓';
 });
 
-// Prezzo attuale, ogni 30 secondi
+// Registro delle variazioni (IndexedDB, con copia in memoria se non disponibile)
+let db=null;const mem=[];let logN=0;
+const dbReady=new Promise(res=>{
+  try{
+    const r=indexedDB.open('token-monitor-log',1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('log',{autoIncrement:true});
+    r.onsuccess=()=>{db=r.result;const c=db.transaction('log').objectStore('log').count();c.onsuccess=()=>{logN=c.result;showCnt();res()};c.onerror=()=>res()};
+    r.onerror=()=>res();
+  }catch(e){res()}
+});
+const showCnt=()=>{$('cnt').textContent=logN+' variazioni registrate'};
+function logAdd(rows){
+  if(!rows.length)return;
+  logN+=rows.length;showCnt();
+  if(!db){mem.push(...rows);return}
+  const st=db.transaction('log','readwrite').objectStore('log');
+  rows.forEach(r=>st.add(r));
+}
+function logAll(){
+  return new Promise(res=>{
+    if(!db)return res(mem.slice());
+    const q=db.transaction('log').objectStore('log').getAll();
+    q.onsuccess=()=>res(q.result);q.onerror=()=>res([]);
+  });
+}
+function logClear(){
+  mem.length=0;logN=0;showCnt();
+  if(db)db.transaction('log','readwrite').objectStore('log').clear();
+}
+const csvCell=v=>{v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+$('dl').addEventListener('click',async()=>{
+  const rows=await logAll();
+  if(!rows.length){$('msg').textContent='Nessuna variazione ancora registrata.';return}
+  const head='data_ora,simbolo,rete,indirizzo,prezzo_usd,prezzo_precedente_usd,variazione_pct,liquidita_usd,volume_24h_usd';
+  const csv=head+'\n'+rows.map(r=>[new Date(r.ts).toISOString(),r.symbol,r.chain,r.address,r.price,r.prev,r.dv.toFixed(4),r.liq??'',r.vol24h??''].map(csvCell).join(',')).join('\n')+'\n';
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
+  a.download='token-monitor-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.csv';
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+});
+$('clr').addEventListener('click',()=>{if(confirm('Svuotare il registro delle variazioni?'))logClear()});
+
+// Aggiornamento prezzi, ogni intervallo scelto (ricorda l'ultima scelta)
+let every=5000;
+try{every=+localStorage.getItem(KEY+'-iv')||5000}catch(e){}
+$('iv').value=String(every);
+if($('iv').value!==String(every)){every=5000;$('iv').value='5000'}
+let timer=null;
+$('iv').addEventListener('change',()=>{
+  every=+$('iv').value;
+  try{localStorage.setItem(KEY+'-iv',every)}catch(e){}
+  clearTimeout(timer);poll();
+});
+
 let polling=false;
 async function poll(){
   if(polling)return;polling=true;
+  clearTimeout(timer);
+  await dbReady;
+  const out=[];
   for(const t of [...list]){
     try{
       const pairs=await pairsFor(t.address);
       const p=pairs.find(x=>x.pairAddress===t.pool&&x.chainId===t.chain);
-      if(p){t.last=+p.priceUsd;record(t,t.last)}
+      if(p){
+        const prev=t.last,price=+p.priceUsd;
+        t.last=price;record(t,price);
+        t.cur=snap(p);
+        if(!t.init){t.init=t.cur;t.initLate=true}
+        if(price!==prev){
+          const dv=(price/prev-1)*100;
+          t.dv=dv;t._f=dv>0?'fu':'fd';
+          out.push({ts:Date.now(),symbol:t.symbol,chain:t.chain,address:t.address,price,prev,dv,liq:t.cur.liq,vol24h:t.cur.vol24h});
+        }
+      }
+      $('msg').textContent='';
     }catch(e){$('msg').textContent='Aggiornamento non riuscito ('+e.message+'), riprovo.'}
-    await sleep(300);
+    if(list.length>1)await sleep(150);
   }
-  save();render();polling=false;
+  logAdd(out);
+  render();
+  list.forEach(t=>{delete t._f});save();
+  polling=false;
+  timer=setTimeout(poll,every);
 }
 
 // Recupera max e min dei periodi in cui l'app era chiusa (candele GeckoTerminal)
@@ -172,10 +277,9 @@ async function backfill(){
 
 render();
 poll();backfill();
-setInterval(poll,30000);
 setInterval(backfill,600000);
 // aggiorna subito quando torni sull'app
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();backfill()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){clearTimeout(timer);poll();backfill()}});
 </script>
 </body>
 </html>
