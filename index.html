@@ -21,6 +21,17 @@ small{color:#8b93a1;display:block}
 .up{color:#22c55e}.down{color:#ef4444}
 .x{background:none;color:#8b93a1;padding:4px 8px}
 #msg{color:#fbbf24;font-size:13px;min-height:18px;margin-top:8px}
+td.tk{cursor:pointer}
+td.tk b{text-decoration:underline dotted #8b93a1;text-underline-offset:3px}
+#ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);align-items:center;justify-content:center;padding:16px;z-index:10}
+#ov.on{display:flex}
+#box{background:#181b22;border:1px solid #333;border-radius:12px;padding:16px;width:100%;max-width:420px}
+#box h2{margin:0 0 4px;font-size:18px}
+#box .ch{color:#8b93a1;font-size:13px;margin-bottom:12px}
+#addr{word-break:break-all;background:#0f1115;border:1px solid #262a33;border-radius:8px;padding:10px;font-family:ui-monospace,monospace;font-size:13px;user-select:all}
+#box .btns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+#box .btns a,#box .btns button{flex:1;text-align:center;text-decoration:none;padding:10px 14px;border-radius:8px;background:#3b82f6;color:#fff;font-size:14px;border:0;cursor:pointer}
+#box .btns .sec{background:#262a33}
 </style>
 </head>
 <body>
@@ -30,6 +41,11 @@ small{color:#8b93a1;display:block}
 <div class="wrap"><table>
 <thead><tr><th>Token</th><th>Attuale</th><th>Max</th><th>Min</th><th></th></tr></thead>
 <tbody id="rows"></tbody></table></div>
+<div id="ov"><div id="box">
+<h2 id="mt"></h2><div class="ch" id="mc"></div>
+<div id="addr"></div>
+<div class="btns"><button id="cp">Copia indirizzo</button><a id="ds" target="_blank" rel="noopener">DexScreener</a><button class="sec" id="cl">Chiudi</button></div>
+</div></div>
 <script>
 const KEY='token-monitor-v1';
 const NET={solana:'solana',ethereum:'eth',bsc:'bsc',base:'base',arbitrum:'arbitrum',polygon:'polygon_pos',avalanche:'avax',optimism:'optimism',sui:'sui-network',ton:'ton'};
@@ -60,7 +76,7 @@ const pct=(t,p)=>{
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 function render(){
-  $('rows').innerHTML=list.map((t,i)=>'<tr><td><b>'+esc(t.symbol)+'</b><small>'+esc(t.chain)+' · dal '+
+  $('rows').innerHTML=list.map((t,i)=>'<tr><td class="tk" data-o="'+i+'"><b>'+esc(t.symbol)+'</b><small>'+esc(t.chain)+' · dal '+
     new Date(t.since).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+
     '</small></td><td>'+pct(t,t.last)+'</td><td>'+pct(t,t.max)+'</td><td>'+pct(t,t.min)+
     '</td><td><button class="x" data-i="'+i+'" title="Rimuovi">✕</button></td></tr>').join('');
@@ -84,9 +100,35 @@ $('f').addEventListener('submit',async e=>{
 });
 
 $('rows').addEventListener('click',e=>{
+  const c=e.target.closest('td.tk');
+  if(c){openInfo(+c.dataset.o);return}
   const i=e.target.dataset.i;
   if(i===undefined||!confirm('Rimuovere '+list[i].symbol+'?'))return;
   list.splice(i,1);save();render();
+});
+
+// Finestra con l'indirizzo del token
+function openInfo(i){
+  const t=list[i];if(!t)return;
+  $('mt').textContent=t.symbol;
+  $('mc').textContent=t.chain;
+  $('addr').textContent=t.address;
+  $('ds').href='https://dexscreener.com/'+encodeURIComponent(t.chain)+'/'+encodeURIComponent(t.pool);
+  $('cp').textContent='Copia indirizzo';
+  $('ov').classList.add('on');
+}
+const closeInfo=()=>$('ov').classList.remove('on');
+$('cl').addEventListener('click',closeInfo);
+$('ov').addEventListener('click',e=>{if(e.target.id==='ov')closeInfo()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeInfo()});
+$('cp').addEventListener('click',async()=>{
+  const a=$('addr').textContent;
+  try{await navigator.clipboard.writeText(a)}catch(e){
+    const r=document.createRange();r.selectNodeContents($('addr'));
+    const sel=getSelection();sel.removeAllRanges();sel.addRange(r);
+    try{document.execCommand('copy')}catch(_){}
+  }
+  $('cp').textContent='Copiato ✓';
 });
 
 // Prezzo attuale, ogni 30 secondi
